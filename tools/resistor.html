@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>立體電阻</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{font-family:"Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC","WenQuanYi Zen Hei",sans-serif;color:#fff;--u:1px}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#top{position:absolute;left:calc(16*var(--u));top:calc(12*var(--u));pointer-events:none}
+button{font:inherit;touch-action:manipulation;cursor:pointer;color:#fff;background:#1d2530;border:2px solid #56657a;border-radius:calc(12*var(--u));height:max(44px,calc(54*var(--u)));padding:0 calc(20*var(--u));font-size:calc(25*var(--u));white-space:nowrap}
+#q{font-size:calc(34*var(--u));line-height:1.5;text-shadow:0 0 6px #000,0 0 6px #000}
+#q .i{color:#ff6b5e;font-weight:700}#q .o{color:#8ff08f;font-weight:700}#q .r{color:#ffe678;font-weight:700}
+#tools{position:absolute;left:calc(16*var(--u));bottom:calc(16*var(--u));display:flex;flex-direction:column;gap:calc(10*var(--u))}
+button:disabled{opacity:.35}
+</style></head><body>
+<canvas id="cv"></canvas>
+<div id="top"><div id="q"></div></div>
+<div id="tools"><button id="undo">上一步</button><button id="face">轉回原角度</button><button id="reset">還原形狀</button></div>
+<script>
+'use strict';
+const KIND='cube', OUT=6; // cube 正立方體、tetra 正四面體；OUT 是流出的頂點編號（A=0）
+const SHAPES={
+  // ABCD 是底面，E、F、G、H 依序在 A、B、C、D 的正上方
+  cube:{name:'正立方體的十二個邊電阻都是',home:[[-1,-1,1],[1,-1,1],[1,-1,-1],[-1,-1,-1],[-1,1,1],[1,1,1],[1,1,-1],[-1,1,-1]],
+    edges:[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]],pitch:.36,yaw:-.5},
+  // ABC 是底面，D 是頂點，邊長 2.7
+  tetra:{name:'正四面體的六個邊電阻都是',home:[[-1.35,-.5511,.7794],[1.35,-.5511,.7794],[0,-.5511,-1.5588],[0,1.6534,0]],
+    edges:[[0,1],[1,2],[2,0],[0,3],[1,3],[2,3]],pitch:.34,yaw:-.3}};
+const NAMES='ABCDEFGH', SH=SHAPES[KIND], HOME=SH.home, EDGES=SH.edges, N=HOME.length;
+const $=id=>document.getElementById(id), cv=$('cv'), g=cv.getContext('2d');
+const mul=(a,b)=>a.map(r=>[0,1,2].map(j=>r[0]*b[0][j]+r[1]*b[1][j]+r[2]*b[2][j]));
+const app=(m,v)=>m.map(r=>r[0]*v[0]+r[1]*v[1]+r[2]*v[2]);
+const appT=(m,v)=>[0,1,2].map(j=>m[0][j]*v[0]+m[1][j]*v[1]+m[2][j]*v[2]);
+const rx=a=>[[1,0,0],[0,Math.cos(a),-Math.sin(a)],[0,Math.sin(a),Math.cos(a)]];
+const ry=a=>[[Math.cos(a),0,Math.sin(a)],[0,1,0],[-Math.sin(a),0,Math.cos(a)]];
+function ortho(m){ // 去除累積誤差
+  const n=v=>{const l=Math.hypot(...v);return v.map(x=>x/l);}, a=n(m[0]), d=a[0]*m[1][0]+a[1]*m[1][1]+a[2]*m[1][2], b=n(m[1].map((x,i)=>x-d*a[i]));
+  return [a,b,[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]]; }
+const R0=mul(rx(SH.pitch),ry(SH.yaw));
+const S={p:HOME.map(v=>v.slice()),R:R0,z:1,undo:[],ang:{}};
+
+let W=0,H=0,U=1,CX=0,CY=0,BASE=1; const F=9; // F：透視距離（越大越接近平行投影）
+function size(){ W=innerWidth;H=innerHeight; const d=Math.min(devicePixelRatio||1,2); cv.width=W*d;cv.height=H*d; g.setTransform(d,0,0,d,0,0);
+  U=Math.max(.66,Math.min(W/1280,H/720)); document.body.style.setProperty('--u',U+'px'); settle=true;
+  CX=W*.57; CY=H*.52; BASE=Math.min(W*.5,H)*0.235; kick(); }
+const view=i=>app(S.R,S.p[i]);
+function proj(v){ const k=BASE*S.z*F/Math.max(2,F-v[2]); return {x:CX+v[0]*k,y:CY-v[1]*k,z:v[2],k}; }
+
+// ---- 觸控：只認第一根手指，其他（手掌）一律忽略 ----
+let act=null, hot=-1, snapTo=-1;
+const pt=e=>({x:e.clientX,y:e.clientY});
+let P=[], labels=[];
+function pick(m){ const r=46*Math.max(.8,U); let best=-1,bd=1e9;
+  labels.forEach(l=>{const d=Math.hypot(l.x-m.x,l.y-m.y);if(d<20*U&&d<bd){bd=d;best=l.i;}}); if(best>=0) return best;
+  P.forEach((q,i)=>{const d=Math.hypot(q.x-m.x,q.y-m.y);if(d<r){const s=d-q.z*4;if(s<bd){bd=s;best=i;}}}); return best; }
+function finish(){ if(!act) return; if(act.on&&act.i>=0&&snapTo>=0) S.p[act.i]=S.p[snapTo].slice(); act=null; hot=-1; snapTo=-1; kick(); }
+cv.addEventListener('pointerdown',e=>{ e.preventDefault(); if(act&&!e.isPrimary) return; if(e.button||anim) return;
+  if(act) finish(); const m=pt(e), i=pick(m); act={id:e.pointerId,i,m,start:m,on:false}; hot=i; try{cv.setPointerCapture(e.pointerId);}catch(_){} kick(); });
+cv.addEventListener('pointermove',e=>{ if(!act||e.pointerId!==act.id) return; const m=pt(e);
+  if(!act.on){ if(Math.hypot(m.x-act.start.x,m.y-act.start.y)<5) return; act.on=true; act.m=m;
+    if(act.i>=0){ const q=P[act.i]; act.dx=q.x-act.start.x; act.dy=q.y-act.start.y; act.z=q.z; act.k=q.k; push(false); } }
+  if(act.i<0){ const s=1/(BASE*1.75); S.R=ortho(mul(mul(rx((m.y-act.m.y)*s),ry((m.x-act.m.x)*s)),S.R)); act.m=m; }
+  else { const x=Math.max(24,Math.min(W-24,m.x+act.dx)), y=Math.max(24,Math.min(H-24,m.y+act.dy));
+    S.p[act.i]=appT(S.R,[(x-CX)/act.k,(CY-y)/act.k,act.z]);
+    snapTo=-1; let bd=24*Math.max(.8,U); P.forEach((q,j)=>{ if(j===act.i) return; const d=Math.hypot(q.x-x,q.y-y); if(d<bd){bd=d;snapTo=j;} }); }
+  kick(); });
+for(const t of ['pointerup','pointercancel','lostpointercapture']) cv.addEventListener(t,e=>{ if(act&&e.pointerId===act.id) finish(); });
+for(const t of ['contextmenu','selectstart','dragstart','gesturestart']) document.addEventListener(t,e=>e.preventDefault());
+document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+
+// ---- 按鈕 ----
+function push(withR){ S.undo.push({p:S.p.map(v=>v.slice()),R:withR?S.R:null}); if(S.undo.length>60) S.undo.shift(); }
+let anim=null;
+function glide(p,R){ // 平滑移到指定形狀
+  const st=S, p0=st.p.map(v=>v.slice()), R1=st.R, t0=performance.now(); anim=()=>{ const t=Math.min(1,(performance.now()-t0)/350), s=t*t*(3-2*t);
+    st.p=p0.map((v,i)=>v.map((x,j)=>x+(p[i][j]-x)*s)); if(R) st.R=t>=1?R:slerp(R1,R,s); if(t>=1){st.p=p.map(v=>v.slice());anim=null;} }; kick(); }
+function slerp(A,B,s){ // 沿單一轉軸從 A 轉到 B
+  const T=A[0].map((_,j)=>A.map(r=>r[j])), D=mul(B,T), c=Math.max(-1,Math.min(1,(D[0][0]+D[1][1]+D[2][2]-1)/2)), a=Math.acos(c);
+  if(a<1e-4) return B; let n=[D[2][1]-D[1][2],D[0][2]-D[2][0],D[1][0]-D[0][1]], l=Math.hypot(...n);
+  if(l<1e-3){ const k=[0,1,2].reduce((m,i)=>D[i][i]>D[m][m]?i:m,0); n=[0,1,2].map(j=>D[k][j]+(j===k?1:0)); l=Math.hypot(...n); }
+  const [x,y,z]=n.map(v=>v/l), q=a*s, C=Math.cos(q), Q=Math.sin(q), V=1-C;
+  return ortho(mul([[C+x*x*V,x*y*V-z*Q,x*z*V+y*Q],[y*x*V+z*Q,C+y*y*V,y*z*V-x*Q],[z*x*V-y*Q,z*y*V+x*Q,C+z*z*V]],A)); }
+$('undo').onclick=()=>{ if(anim) return; const u=S.undo.pop(); if(u) glide(u.p,u.R); };
+$('face').onclick=()=>{ if(!anim) glide(S.p,R0); };
+$('reset').onclick=()=>{ if(anim) return; push(true); glide(HOME,R0); };
+$('q').innerHTML=`${SH.name} <span class="r">R</span><br><span class="i">A</span><span class="o">${NAMES[OUT]}</span> 間等效電阻`;
+
+// ---- 繪圖 ----
+const mix=(a,b,t)=>`rgb(${a.map((x,i)=>Math.round(x+(b[i]-x)*t)).join(',')})`;
+const TAU=Math.PI*2, adiff=(a,b)=>Math.abs(((a-b)%TAU+TAU*1.5)%TAU-Math.PI);
+// 找離所有連線最遠的方向；want 是偏好的方向，上一次的方向略加分，避免轉動時跳來跳去
+function gap(key,used,want,at){ let best=0,bs=-1e9; const old=S.ang[key];
+  for(let n=0;n<36;n++){ const a=n*TAU/36; let s=1.3; for(const u of used) s=Math.min(s,adiff(a,u)); if(at&&(at.x+Math.cos(a)*at.r<30*U||at.x+Math.cos(a)*at.r>W-30*U||at.y+Math.sin(a)*at.r<20*U||at.y+Math.sin(a)*at.r>H-20*U)) s-=2; if(want!=null) s-=adiff(a,want)*.16; if(old!=null) s-=Math.min(.25,adiff(a,old)*.5);
+    if(s>bs){bs=s;best=a;} } return S.ang[key]=best; }
+const ease={}; function soft(key,a){ if(ease[key]==null) return ease[key]=a; let d=((a-ease[key])%TAU+TAU*1.5)%TAU-Math.PI; if(Math.abs(d)<.01) return ease[key]=a; more=true; return ease[key]+=d*.25; }
+let more=false, raf=0; function kick(){ if(!raf) raf=requestAnimationFrame(frame); }
+function frame(){ raf=0; more=false; if(anim){anim();more=true;} fit(); draw(); $('undo').disabled=!S.undo.length; if(more) kick(); }
+let settle=true;
+function fit(){ // 翻轉時自動縮放讓圖留在畫面內；拖頂點時不改倍率，點才會跟著手指
+  if(act&&act.i>=0){settle=false;return;} if((act&&act.on)||anim) settle=true; if(!settle) return;
+  let r=1; const z=S.z; S.z=1; const mx=W-CX-60*U, top=CY-120*U, bot=H-CY-70*U;
+  for(let i=0;i<N;i++){ const q=proj(view(i)); r=Math.min(r,mx/Math.max(1,Math.abs(q.x-CX)),(q.y<CY?top:bot)/Math.max(1,Math.abs(q.y-CY))); }
+  S.z=z; r=Math.max(.3,r);
+  if(Math.abs(r-z)>.002){S.z+=(r-z)*.25;more=true;} else S.z=r; }
+function path(pts){ g.beginPath(); pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); }
+// 沿著曲線畫「導線－鋸齒電阻－導線」
+function resistor(pts,scale,room){ const L=[0]; for(let i=1;i<pts.length;i++) L.push(L[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+  const T=L[L.length-1]; const at=d=>{ let i=1; while(i<L.length-1&&L[i]<d) i++; const s=L[i]-L[i-1]||1,t=(d-L[i-1])/s,a=pts[i-1],b=pts[i]; return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,(b[0]-a[0])/s,(b[1]-a[1])/s]; };
+  const z=Math.min(92*scale,T*.5), h=Math.min(13*scale,z*.2,room), s0=(T-z)/2, out=[]; 
+  for(let k=0;k<=10;k++){ const q=at(s0*k/10); out.push([q[0],q[1]]); }
+  for(let k=0;k<6;k++) for(const [f,s] of [[.25,1],[.75,-1]]){ const q=at(s0+z*(k+f)/6); out.push([q[0]-q[3]*h*s,q[1]+q[2]*h*s]); }
+  for(let k=0;k<=10;k++){ const q=at(s0+z+s0*k/10); out.push([q[0],q[1]]); } return out; }
+function draw(){
+  g.clearRect(0,0,W,H); g.lineCap=g.lineJoin='round'; P=S.p.map((_,i)=>proj(view(i)));
+  // 完全疊在一起的頂點算同一點
+  const cl=S.p.map((p,i)=>S.p.findIndex(q=>Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])<1e-6));
+  const used={}; cl.forEach(c=>used[c]=used[c]||[]); const groups={}, loops={};
+  EDGES.forEach(([a,b],i)=>{ const u=cl[a],v=cl[b]; if(u===v){(loops[u]=loops[u]||[]).push(i);return;} const k=Math.min(u,v)+'-'+Math.max(u,v); (groups[k]=groups[k]||[]).push(i); });
+  const items=[];
+  for(const k in groups){ const [u,v]=k.split('-').map(Number), A=P[u],B=P[v], dx=B.x-A.x,dy=B.y-A.y,len=Math.hypot(dx,dy)||1,n=groups[k].length, sp=Math.min(50*U,len*.34,n>1?len*.9/(n-1):1e9);
+    groups[k].forEach((ei,j)=>{ const off=(j-(n-1)/2)*sp, cx=(A.x+B.x)/2-dy/len*off*2, cy=(A.y+B.y)/2+dx/len*off*2, pts=[];
+      if(!off) pts.push([A.x,A.y],[B.x,B.y]); else for(let t=0;t<=24;t++){ const s=t/24,a=(1-s)*(1-s),b=2*s*(1-s),c=s*s; pts.push([a*A.x+b*cx+c*B.x,a*A.y+b*cy+c*B.y]); }
+      used[u].push(Math.atan2(cy-A.y,cx-A.x)); used[v].push(Math.atan2(cy-B.y,cx-B.x)); items.push({pts,z:(A.z+B.z)/2,ei,room:n>1?sp*.36:1e9}); }); }
+  for(const u in loops){ const c=P[u]; loops[u].forEach((ei,j)=>{ const a=gap('loop'+ei,used[u]), r=34*U, pts=[]; used[u].push(a-.7,a,a+.7);
+      for(let t=0;t<=32;t++){ const b=a+Math.PI+t/32*TAU; pts.push([c.x+Math.cos(a)*r+Math.cos(b)*r,c.y+Math.sin(a)*r+Math.sin(b)*r]); } items.push({pts,z:c.z,ei}); }); }
+  items.sort((a,b)=>a.z-b.z);
+  for(const it of items){ const t=Math.max(0,Math.min(1,(it.z+1.3)/2.6)), pts=resistor(it.pts,U*(.86+.28*t),it.room||1e9);
+    // 前面的邊經過後面的邊時留黑邊，看得出前後；靠近頂點處不留，才不會切斷相連的邊
+    g.strokeStyle='#000'; g.lineWidth=12*U; path(pts.slice(4,-4)); g.stroke();
+    g.strokeStyle=mix([104,124,150],[240,246,255],t); g.lineWidth=(2.6+2.2*t)*U; path(pts); g.stroke(); }
+  // 流入、流出
+  const mxx=P.reduce((s,q)=>s+q.x,0)/N, myy=P.reduce((s,q)=>s+q.y,0)/N; g.textAlign='center'; g.textBaseline='middle';
+  const io=[[0,'#ff6b5e',true],[OUT,'#8ff08f',false]];
+  for(const [i,col,into] of io){ const q=P[i], u=cl[i], a=soft('io'+i,gap('io'+i,used[u],Math.atan2(q.y-myy,q.x-mxx),{x:q.x,y:q.y,r:95*U})); used[u].push(a);
+    const c=Math.cos(a),s=Math.sin(a), r0=12*U,r1=88*U, X=r=>q.x+c*r,Y=r=>q.y+s*r; g.strokeStyle='#000';g.lineWidth=14*U;path([[X(24*U),Y(24*U)],[X(r1),Y(r1)]]);g.stroke();
+    g.strokeStyle=g.fillStyle=col;g.lineWidth=5*U;path([[X(r0),Y(r0)],[X(r1),Y(r1)]]);g.stroke();
+    const tip=into?34*U:74*U, d=into?-1:1, hw=12*U, hl=24*U; path([[X(tip+d*hl/2),Y(tip+d*hl/2)],[X(tip-d*hl/2)-s*hw,Y(tip-d*hl/2)+c*hw],[X(tip-d*hl/2)+s*hw,Y(tip-d*hl/2)-c*hw]]);g.closePath();g.fill();  }
+  // 頂點與標示
+  const tint=i=>i===0?'#ff6b5e':i===OUT?'#8ff08f':'#ffe678', mem={}; cl.forEach((u,i)=>(mem[u]=mem[u]||[]).push(i));
+  const order=[...P.keys()].sort((a,b)=>P[a].z-P[b].z);
+  for(const i of order){ const q=P[i], col=tint(i);
+    if(i===hot||i===snapTo){ g.strokeStyle=i===hot?'#fff':'#5fd0ff'; g.lineWidth=4*U; g.beginPath();g.arc(q.x,q.y,24*U,0,TAU);g.stroke(); }
+    g.fillStyle='#000';g.beginPath();g.arc(q.x,q.y,13*U,0,TAU);g.fill(); g.fillStyle=col;g.beginPath();g.arc(q.x,q.y,10*U,0,TAU);g.fill(); }
+  labels=[]; g.font=`700 ${34*U}px Arial,sans-serif`;
+  for(const u of order){ const m=mem[u]; if(!m) continue; const q=P[u], near=used[u].slice(); // 疊在一起的點，標示排成一列
+    P.forEach((o,j)=>{ const d=Math.hypot(o.x-q.x,o.y-q.y); if(cl[j]!==u&&d<60*U&&d>1) near.push(Math.atan2(o.y-q.y,o.x-q.x)); });
+    const half=(m.length-1)*17*U, r0=(m.includes(hot)?46:33)*U+(loops[u]?52*U:0), a=soft('l'+u,gap('l'+u,near,Math.atan2(q.y-myy,q.x-mxx),{x:q.x,y:q.y,r:r0+half})), r=r0+half*Math.abs(Math.cos(a)), x=q.x+Math.cos(a)*r, y=q.y+Math.sin(a)*r;
+    m.forEach((i,j)=>{ const lx=x-half+j*34*U; labels.push({i,x:lx,y}); text(NAMES[i],lx,y,tint(i)); }); }
+}
+function text(s,x,y,c){ g.strokeStyle='#000';g.lineWidth=8*U;g.strokeText(s,x,y);g.fillStyle=c;g.fillText(s,x,y); }
+addEventListener('resize',size); size();
+</script></body></html>

@@ -1,0 +1,61 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>駐波</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;font-family:"Microsoft JhengHei","Noto Sans CJK TC","Noto Sans TC",sans-serif}
+canvas{position:absolute;inset:0;width:100%;height:100%}#t{position:absolute;left:1vw;top:1.6vh;display:flex;gap:.7vw}
+button{font:inherit;font-size:max(14px,2.7vh);color:#eee;background:#1d232b;border:2px solid #667;border-radius:10px;padding:.5em .8em}button.on{border-color:#ffe13c;color:#ffe13c}#play,#ghost{background:#ffe678;color:#111;border-color:#ffe678;font-weight:700}.n{padding:.5em .6em}.gap{width:.6vw}</style></head><body>
+<canvas id="c"></canvas><div id="t"><button id="play">播放</button><button id="ghost">留殘影</button><button id="cg">清殘影</button><span class="gap"></span><button id="pen">畫筆</button><button id="cp">清標記</button><span class="gap"></span><button class="n" data-n="1">n=1</button><button class="n" data-n="2">n=2</button><button class="n" data-n="3">n=3</button><button class="n" data-n="4">n=4</button></div>
+<script>
+const MODE='travel';   // 'travel'＝兩列波相向而行；'fixed'＝兩固定端之間來回反射
+const FIX=MODE==='fixed',c=document.getElementById('c'),g=c.getContext('2d'),$=i=>document.getElementById(i),PI2=2*Math.PI;
+let W,H,dp,t=0,run=false,ghosts=[],marks=[],ink=[],pen=false,drag=null,last=0,n=FIX?3:8;     // t 以週期為單位；n＝弦上的半波長數
+const B='#78c8f5',O='#ffaa50',WT='#f4f4f4',Y='#ffe13c',R='#ff5a5a';
+const TE=()=>FIX?2*n:1;                         // 滑桿總長：固定端模式＝弦上來回兩趟（4L/v＝2n 個週期）
+const L=()=>FIX?{x0:W*.07,x1:W*.63,xe:W*.97,y1:H*.33,y3:H*.66,A:H*.085,sy:H*.9,s0:W*.07,s1:W*.97}:{x0:W*.09,x1:W*.97,xe:W*.97,y1:H*.23,y2:H*.41,y3:H*.64,A:H*.062,sy:H*.9,s0:W*.09,s1:W*.97};
+// u＝離左端的距離（以弦長 L 為 1）。固定端模式：波由左端送入，前緣每 n/2 個週期走完一個弦長
+const front=s=>s*2/n,f1=(u,s)=>FIX&&u>front(s)+1e-9?0:Math.sin(Math.PI*n*u-PI2*s),f2=(u,s)=>FIX?-f1(2-u,s):Math.sin(Math.PI*n*u+PI2*s);   // 右端固定：反射波＝鏡中反相的波
+const U=x=>{const q=L();return(x-q.x0)/(q.x1-q.x0)},XX=u=>{const q=L();return q.x0+u*(q.x1-q.x0)};
+function curve(y0,f,col,w,u0,u1,ds){const q=L();g.strokeStyle=col;g.lineWidth=w;g.lineJoin='round';g.setLineDash(ds||[]);g.beginPath();for(let x=XX(u0);x<XX(u1);x+=2)g.lineTo(x,y0-q.A*f(U(x)));g.lineTo(XX(u1),y0-q.A*f(u1));g.stroke();g.setLineDash([])}
+function line(x0,y0,x1,y1,col,w,ds){g.strokeStyle=col;g.lineWidth=w;g.setLineDash(ds||[]);g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();g.setLineDash([])}
+function text(s,x,y,col,sz,al){g.fillStyle=col;g.font=`${sz}px "Microsoft JhengHei","Noto Sans CJK TC","Noto Sans TC",sans-serif`;g.textAlign=al||'left';g.textBaseline='middle';g.fillText(s,x,y)}
+function frac(k,x,y,col){const z=H*.026;if(k===0)return text('0',x,y+z*.6,col,z,'center');if(k===8)return text('T',x,y+z*.6,col,z,'center');
+ const d=k%4===0?2:k%2===0?4:8,m=k*d/8;text((m>1?m:'')+'T',x,y,col,z,'center');line(x-z*.7,y+z*.66,x+z*.7,y+z*.66,col,1.5);text(d,x,y+z*1.35,col,z,'center')}
+function wall(x,y0,y1,s){line(x,y0,x,y1,'#ddd',5);for(let y=y0;y<y1-4;y+=H*.022)line(x,y,x+s*H*.018,y+H*.018,'#888',2)}
+function dot(x,y,col,r){g.fillStyle=col;g.beginPath();g.arc(x,y,H*(r||.013),0,7);g.fill()}
+const sum=(u,s)=>f1(u,s)+f2(u,s);
+function draw(){const q=L(),z=H*.032;g.setTransform(dp,0,0,dp,0,0);g.fillStyle='#000';g.fillRect(0,0,W,H);
+ if(FIX){line(q.x0,q.y1,q.x1,q.y1,'#555',1.5);line(q.x1,q.y1,q.xe,q.y1,'#444',1.5,[4,6]);line(q.x0,q.y3,q.x1,q.y3,'#555',1.5)}
+ else for(const y of [q.y1,q.y2,q.y3])line(q.x0,y,q.x1,y,'#555',1.5);
+ for(const m of marks)line(XX(m),q.y1-q.A*1.3,XX(m),q.y3+q.A*2.1,'#8a8a55',1.5,[7,7]);
+ ghosts.forEach((s,i)=>curve(q.y3,u=>sum(u,s),i===ghosts.length-1?'rgba(210,225,240,.7)':'rgba(170,190,215,.45)',2.5,0,1));
+ if(FIX){const e=U(q.xe),a=front(t);
+  if(a>0){curve(q.y1,u=>f1(u,t),B,4,0,Math.min(1,a));if(a>1)curve(q.y1,u=>f1(u,t),'rgba(120,200,245,.55)',3,1,Math.min(e,a),[10,8])}
+  if(2-a<e)curve(q.y1,u=>f2(u,t),'rgba(255,170,80,.6)',3,Math.max(1,2-a),e,[10,8]);          // 牆後鏡中的反相波
+  if(a>1)curve(q.y1,u=>f2(u,t),O,4,Math.max(0,2-a),1);
+  curve(q.y3,u=>sum(u,t),WT,5,0,1);
+  for(const y of [q.y1,q.y3]){wall(q.x1,y-q.A*(y===q.y1?1.25:2.15),y+q.A*(y===q.y1?1.25:2.15),1);const h=q.A*(y===q.y1?1.25:2.15);t<n-1e-9?line(q.x0,y-h,q.x0,y+h,'#888',2,[6,6]):wall(q.x0,y-h,y+h,-1)}   // 送波時左端在振動（虛線）；反射波回到左端後才固定
+  dot(q.x0,q.y3-q.A*sum(0,t),WT,.012);dot(q.x1,q.y3,WT,.012);
+  text('入射 →',q.x0+W*.012,q.y1-q.A*1.62,B,z);text('← 反射',q.x1-W*.012,q.y1-q.A*1.62,O,z,'right');text('鏡中',q.xe,q.y1-q.A*1.62,'#999',z,'right');text('弦上疊加',q.x1+W*.03,q.y3,WT,z)}
+ else{curve(q.y1,u=>f1(u,t),B,4,0,1);curve(q.y2,u=>f2(u,t),O,4,0,1);curve(q.y3,u=>sum(u,t),WT,5,0,1);
+  text('向右 →',W*.008,q.y1,B,z);text('← 向左',W*.008,q.y2,O,z);text('疊加',W*.008,q.y3,WT,z)}
+ for(const m of marks){dot(XX(m),q.y1-q.A*f1(m,t),B);dot(XX(m),(FIX?q.y1:q.y2)-q.A*f2(m,t),O);dot(XX(m),q.y3-q.A*sum(m,t),Y)}
+ for(const s of ink){g.strokeStyle=R;g.lineWidth=H*.007;g.lineCap=g.lineJoin='round';g.beginPath();s.forEach(p=>g.lineTo(p[0]*W,p[1]*H));if(s.length===1)g.lineTo(s[0][0]*W+.1,s[0][1]*H);g.stroke()}g.lineCap='butt';
+ line(q.s0,q.sy,q.s1,q.sy,'#999',4);const S=q.s1-q.s0,K=FIX?2*n:8;for(let i=0;i<=K;i++){const x=q.s0+S*i/K;line(x,q.sy-10,x,q.sy+10,'#999',3);FIX?text(i?(i>1?i:'')+'T':'0',x,q.sy+H*.05,'#ccc',H*.026,'center'):frac(i,x,q.sy+H*.035,'#ccc')}
+ dot(q.s0+S*Math.min(1,t/TE()),q.sy,Y,.024)}
+function size(){dp=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dp;c.height=H*dp;draw()}
+function stop(){run=false;$('play').textContent='播放'}
+function slide(e){const q=L(),k=8*TE();let v=Math.max(0,Math.min(1,(e.clientX-q.s0)/(q.s1-q.s0)));const r=Math.round(v*k);if(Math.abs(v*k-r)<(FIX?.25:.1))v=r/k;t=v*TE();draw()}
+c.addEventListener('pointerdown',e=>{if(drag)return;const q=L(),x=e.clientX,y=e.clientY;
+ if(y>q.sy-H*.07){drag={id:e.pointerId,k:'t'};stop();slide(e)}
+ else if(pen){drag={id:e.pointerId,k:'pen'};ink.push([[x/W,y/H]]);draw()}
+ else if(y>H*.12&&x>q.x0-8&&x<q.x1+8){const s=1/(4*n),u0=U(x),r=Math.round(u0/s);let u=Math.abs(u0-r*s)<s*.3?r*s:u0;   // 靠近 λ/8 的整數倍就對齊
+  const i=marks.findIndex(a=>Math.abs(XX(a)-x)<W*.013);i>=0?marks.splice(i,1):marks.push(Math.max(0,Math.min(1,u)));draw();return}
+ else return;c.setPointerCapture(e.pointerId)});
+c.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;if(drag.k==='t')slide(e);else{ink[ink.length-1].push([e.clientX/W,e.clientY/H]);draw()}});
+for(const k of ['pointerup','pointercancel'])c.addEventListener(k,e=>{if(drag&&e.pointerId===drag.id)drag=null});
+$('play').onclick=()=>{if(run)return stop();if(FIX&&t>=TE()-1e-6)t=0;run=true;last=performance.now();$('play').textContent='停格';requestAnimationFrame(loop)};
+function loop(m){if(!run)return;const dt=Math.max(0,m-last)/1000;last=m;t+=FIX?dt*n/20:dt/8;                // 固定端：前緣 10 秒走完弦長；兩列波：8 秒一個週期
+ if(FIX){if(t>=TE())t-=1}else t%=1;draw();requestAnimationFrame(loop)}                                       // 固定端走到底後已是穩定駐波，重複最後一個週期
+$('ghost').onclick=()=>{ghosts.push(t);draw()};$('cg').onclick=()=>{ghosts=[];draw()};
+$('pen').onclick=()=>{pen=!pen;if(pen)stop();$('pen').classList.toggle('on',pen)};$('cp').onclick=()=>{ink=[];marks=[];draw()};
+const nb=[...document.querySelectorAll('.n')];nb.forEach(b=>{if(!FIX)b.remove();b.onclick=()=>{n=+b.dataset.n;stop();t=0;ghosts=[];marks=[];hi();draw()}});const hi=()=>nb.forEach(b=>b.classList.toggle('on',+b.dataset.n===n));hi();
+addEventListener('resize',size);size();
+</script></body></html>

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101418"><title>物理教具箱</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png">
+<style>
+html,body{margin:0;height:100%;background:#101418;color:#e8edf2;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;font-family:"Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC",sans-serif}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+#home{position:absolute;inset:0;overflow-y:auto;touch-action:pan-y;padding:28px 32px;box-sizing:border-box}
+h1{font-size:32px;margin:0 0 22px;font-weight:700}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:20px}
+.card{background:#1b2229;border-radius:14px;padding:0;overflow:hidden;text-align:left;touch-action:pan-y}
+.card:active{background:#2f7de1}
+.card img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;pointer-events:none}
+.card span{display:block;font-size:22px;padding:12px 16px 14px}
+#view{position:absolute;inset:0;display:flex;flex-direction:column}
+#stage{position:relative;flex:1;min-height:0;background:#000}
+#stage iframe{position:absolute;left:0;top:0;width:100%;height:100%;border:0}
+#stage iframe.parked{visibility:hidden;pointer-events:none}
+#ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;touch-action:none}
+#view.mark #ink{pointer-events:auto}
+#bar{flex:none;height:56px;display:flex;align-items:center;gap:8px;padding:0 10px;background:#1b2229}
+#bar button{height:44px;padding:0 16px;border-radius:9px;background:#2b3641;font-size:19px;white-space:nowrap}
+#bar button.on{background:#2f7de1;font-weight:700}
+#bar button:disabled{opacity:.35}
+#bar .sp{flex:1}
+#pens{display:none;gap:8px;align-items:center;margin-left:8px}
+#view.mark #pens{display:flex}
+#bar .c{width:44px;padding:0;border:4px solid #1b2229;border-radius:50%}
+#bar .c.on{border-color:#fff}
+#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:#2f7de1;color:#fff;font-size:21px;padding:10px 24px;border-radius:24px;display:none;z-index:5;white-space:nowrap}
+#upd{position:fixed;right:32px;top:24px;height:46px;padding:0 20px;border-radius:23px;background:#2f7de1;color:#fff;font-size:18px}
+#view.off{visibility:hidden;pointer-events:none} /* 不用 display:none，教具的畫面大小才不會變成 0 */
+[hidden]{display:none!important}
+</style></head><body>
+<div id="home"><h1>物理教具箱</h1><div id="grid"></div><button id="upd" hidden>有新版本，點此更新</button></div>
+<div id="view" class="off">
+  <div id="stage"><canvas id="ink"></canvas></div>
+  <div id="bar">
+    <button id="bHome">‹ 教具</button><button id="bOp" class="on">操作</button><button id="bMark">標記</button>
+    <span id="pens"><button id="bErase">橡皮擦</button><button id="bUndo">復原</button></span>
+    <button id="bClear">清除標記</button><span class="sp"></span>
+    <button id="bShot">截圖</button><button id="bReset">重來</button><button id="bFull">全螢幕</button>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="version.js"></script><script src="catalog.js"></script><script src="app.js"></script>
+</body></html>

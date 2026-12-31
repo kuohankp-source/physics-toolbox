@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>水波干涉</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;font-family:"Microsoft JhengHei","Noto Sans CJK TC","Noto Sans TC",sans-serif}
+canvas{position:absolute;inset:0;width:100%;height:100%}#t{position:absolute;right:1.2vw;top:11vh;display:flex;flex-direction:column;gap:1.1vh;width:12vw}
+button{font:inherit;font-size:max(15px,2.6vh);color:#eee;background:#1d232b;border:2px solid #667;border-radius:10px;padding:.45em .2em}#ln.on{border-color:#ff7070;color:#ff9a9a}#an.on{border-color:#7ddc8a;color:#9af0a5}#pen.on,#wv.on{border-color:#ffe13c;color:#ffe13c}</style></head><body>
+<canvas id="c"></canvas><div id="t"><button id="play">播放</button><button id="wv" class="on">水波</button><button id="ln">節線</button><button id="an">腹線</button><button id="pen">畫筆</button><button id="cp">清標記</button></div>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),$=i=>document.getElementById(i);
+let W,H,dp,U,t=0,run=false,wv=true,nl=false,al=false,drag=null,last=0,pen=false,ink=[];
+let d=3,P={x:-1.2,y:4};                       // 單位都是波長 λ；兩波源對稱放在 (-d/2,0)、(d/2,0)
+const N=300,M=170,off=document.createElement('canvas');off.width=N;off.height=M;const og=off.getContext('2d'),im=og.createImageData(N,M),ca=new Float32Array(N*M),sa=new Float32Array(N*M);
+const X=x=>W*.42+x*U,Yy=y=>H*.8-y*U,FW=()=>W*.84;
+function field(){for(let j=0;j<M;j++)for(let i=0;i<N;i++){const x=((i+.5)/N*FW()-W*.42)/U,y=(H*.8-(j+.5)/M*H)/U,a=2*Math.PI*Math.hypot(x+d/2,y),b=2*Math.PI*Math.hypot(x-d/2,y),k=j*N+i;ca[k]=Math.cos(a)+Math.cos(b);sa[k]=Math.sin(a)+Math.sin(b)}}
+function size(){dp=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dp;c.height=H*dp;U=H*.105;field();draw()}
+function hyper(D,col){const cc=d/2,a=D/2;g.strokeStyle=col;g.lineWidth=3.5;
+ for(const s of D?[1,-1]:[1]){g.beginPath();if(Math.abs(a-cc)<1e-6){g.moveTo(X(s*cc),Yy(0));g.lineTo(X(s*40),Yy(0))}
+  else{const b=Math.sqrt(cc*cc-a*a),m=Math.asinh(12/b);for(let i=-60;i<=60;i++){const u=m*i/60;g.lineTo(X(s*a*Math.cosh(u)),Yy(b*Math.sinh(u)))}}g.stroke()}}
+function text(s,x,y,col,sz,al){g.fillStyle=col;g.font=`${sz}px "Microsoft JhengHei","Noto Sans CJK TC","Noto Sans TC",sans-serif`;g.textAlign=al||'left';g.textBaseline='middle';g.fillText(s,x,y)}
+function seg(x0,y0,x1,y1,col,w){g.strokeStyle=col;g.lineWidth=w;g.beginPath();g.moveTo(X(x0),Yy(y0));g.lineTo(X(x1),Yy(y1));g.stroke()}
+function draw(){g.setTransform(dp,0,0,dp,0,0);g.fillStyle='#000';g.fillRect(0,0,W,H);g.save();g.beginPath();g.rect(0,0,FW(),H);g.clip();
+ if(wv){const C=Math.cos(2*Math.PI*t),S=Math.sin(2*Math.PI*t),D=im.data;for(let k=0,q=0;k<N*M;k++,q+=4){const v=(ca[k]*C+sa[k]*S+2)/4;D[q]=8+45*v;D[q+1]=22+120*v;D[q+2]=42+150*v;D[q+3]=255}og.putImageData(im,0,0);g.imageSmoothingEnabled=true;g.drawImage(off,0,0,FW(),H)}
+ const e=1e-6;if(al)for(let n=0;n<=d+e;n++)hyper(n,'#7ddc8a');if(nl)for(let n=.5;n<=d+e;n++)hyper(n,'#ff6464');
+ seg(-d/2,0,P.x,P.y,'#ffe13c',4);seg(d/2,0,P.x,P.y,'#ffaa50',4);
+ const r=H*.02,z=H*.036;for(const [x,y,col,n] of [[-d/2,0,'#ffe13c','S₁'],[d/2,0,'#ffaa50','S₂'],[P.x,P.y,'#fff','P']]){g.fillStyle=col;g.strokeStyle='#000';g.lineWidth=3;g.beginPath();g.arc(X(x),Yy(y),r,0,7);g.fill();g.stroke();text(n,X(x),Yy(y)+(n==='P'?-1:1)*H*.052,'#fff',z,'center')}
+ g.restore();const f=v=>v.toFixed(1)+' λ',xx=W*.855,yy=H*.68;
+ text('PS₁ = '+f(Math.hypot(P.x+d/2,P.y)),xx,yy,'#ffe13c',z);text('PS₂ = '+f(Math.hypot(P.x-d/2,P.y)),xx,yy+H*.075,'#ffaa50',z);text('S₁S₂ = '+f(d),xx,yy+H*.15,'#fff',z);
+ for(const s of ink){g.strokeStyle='#ff5a5a';g.lineWidth=H*.008;g.lineCap=g.lineJoin='round';g.beginPath();s.forEach(p=>g.lineTo(p[0]*W,p[1]*H));if(s.length===1)g.lineTo(s[0][0]*W+.1,s[0][1]*H);g.stroke()}}
+const pos=e=>({x:(e.clientX-W*.42)/U,y:(H*.8-e.clientY)/U});
+c.addEventListener('pointerdown',e=>{if(drag)return;if(pen){drag={id:e.pointerId,k:'pen'};ink.push([[e.clientX/W,e.clientY/H]]);c.setPointerCapture(e.pointerId);draw();return}const p=pos(e),R=.75;let best=null,bd=R;for(const [k,x,y] of [['P',P.x,P.y],['a',-d/2,0],['b',d/2,0]]){const q=Math.hypot(p.x-x,p.y-y);if(q<bd){bd=q;best=k}}
+ if(best){drag={id:e.pointerId,k:best};c.setPointerCapture(e.pointerId)}});
+c.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;if(drag.k==='pen'){ink[ink.length-1].push([e.clientX/W,e.clientY/H]);draw();return}const p=pos(e);
+ if(drag.k==='P'){P.x=Math.max(-W*.40/U,Math.min(W*.40/U,p.x));P.y=Math.max(-1.6,Math.min(H*.72/U,p.y));snap()}
+ else{let v=2*Math.abs(p.x);v=Math.round(v*10)/10;const h=Math.round(v*2)/2;if(Math.abs(v-h)<.11)v=h;v=Math.max(.5,Math.min(7,v));if(v!==d){d=v;field()}}draw()});
+function snap(){const a=Math.hypot(P.x+d/2,P.y),b=Math.hypot(P.x-d/2,P.y),A=Math.round(a*2)/2,B=Math.round(b*2)/2;   // 兩段距離都接近半波長整數倍時對齊
+ if(Math.abs(a-A)<.09&&Math.abs(b-B)<.09){const x=(A*A-B*B)/(2*d),y2=A*A-(x+d/2)**2;if(y2>=0){P.y=Math.sign(P.y||1)*Math.sqrt(y2);P.x=x}}}
+for(const n of ['pointerup','pointercancel'])c.addEventListener(n,e=>{if(drag&&e.pointerId===drag.id)drag=null});
+$('play').onclick=()=>{run=!run;$('play').textContent=run?'停格':'播放';if(run){last=performance.now();requestAnimationFrame(loop)}};
+function loop(n){if(!run)return;t=(t+Math.max(0,n-last)/3000)%1;last=n;draw();requestAnimationFrame(loop)}
+$('pen').onclick=()=>{pen=!pen;if(pen&&run)$('play').click();$('pen').classList.toggle('on',pen)};$('cp').onclick=()=>{ink=[];draw()};
+$('wv').onclick=()=>{wv=!wv;$('wv').classList.toggle('on',wv);draw()};$('ln').onclick=()=>{nl=!nl;$('ln').classList.toggle('on',nl);draw()};$('an').onclick=()=>{al=!al;$('an').classList.toggle('on',al);draw()};
+addEventListener('resize',size);size();
+</script></body></html>
