@@ -12,4 +12,6 @@ self.CATALOG = [
   { id: 'wave-travel', name: '兩列波疊加', file: 'wave.html', hide: WAVE_HIDE },
   { id: 'wave-fixed', name: '固定端反射', file: 'wave.html', hide: WAVE_HIDE, swap: [[WAVE, "const MODE='fixed';"]] },
   { id: 'ripple', name: '水波干涉', file: 'ripple.html', hide: WAVE_HIDE },
+  { id: 'em-wire', name: '磁場：立體轉平面', file: 'em-wire.html' },
+  { id: 'em-two', name: '磁場：兩導線合成', file: 'em-two.html' },
 ];

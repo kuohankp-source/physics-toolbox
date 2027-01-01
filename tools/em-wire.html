@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>立體轉平面</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{font-family:"Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC","WenQuanYi Zen Hei",sans-serif;color:#fff;--u:1px}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+button{font:inherit;touch-action:manipulation;cursor:pointer;color:#fff;background:#1d2530;border:2px solid #56657a;border-radius:calc(12*var(--u));height:max(44px,calc(54*var(--u)));min-width:max(44px,calc(54*var(--u)));padding:0 calc(16*var(--u));font-size:calc(25*var(--u));white-space:nowrap}
+button.on{background:#ffe45c;border-color:#ffe45c;color:#111}
+#tools{position:absolute;left:calc(16*var(--u));bottom:calc(16*var(--u));display:flex;flex-direction:column;align-items:flex-start;gap:calc(10*var(--u));pointer-events:none}
+#tools button{pointer-events:auto}
+.row{display:flex;align-items:center;gap:calc(8*var(--u));font-size:calc(27*var(--u));color:#ffa53a}
+.row span{min-width:calc(38*var(--u));text-align:center}
+</style></head><body>
+<canvas id="cv"></canvas>
+<div id="tools"><button id="ob">斜看</button><button id="top">俯視</button><button id="side">側視</button><button id="rev">電流反向</button></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), cv=$('cv'), g=cv.getContext('2d'), TAU=Math.PI*2, OR='#ffa53a', BL='#5cc8ff';
+// 磁力線半徑成等比：相鄰兩圈之間的磁通量相等，所以疏密就是磁場強弱（B 與 1/r 成正比）
+const Q=1.42, RAD=[0,1,2,3,4,5].map(k=>.36*Q**k), ROW=.4, ROWS=[-5,-4,-3,-2,-1,0,1,2,3,4,5], LAYER=[-4,0,4], LEN=2.2;
+const mul=(a,b)=>a.map(r=>[0,1,2].map(j=>r[0]*b[0][j]+r[1]*b[1][j]+r[2]*b[2][j]));
+const rx=a=>[[1,0,0],[0,Math.cos(a),-Math.sin(a)],[0,Math.sin(a),Math.cos(a)]];
+const ry=a=>[[Math.cos(a),0,Math.sin(a)],[0,1,0],[-Math.sin(a),0,Math.cos(a)]];
+const rot=(n,q)=>{const [x,y,z]=n,C=Math.cos(q),S=Math.sin(q),V=1-C;return [[C+x*x*V,x*y*V-z*S,x*z*V+y*S],[y*x*V+z*S,C+y*y*V,y*z*V-x*S],[z*x*V-y*S,z*y*V+x*S,C+z*z*V]];};
+function ortho(m){ const n=v=>{const l=Math.hypot(...v);return v.map(x=>x/l);}, a=n(m[0]), d=a[0]*m[1][0]+a[1]*m[1][1]+a[2]*m[1][2], b=n(m[1].map((x,i)=>x-d*a[i]));
+  return [a,b,[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]]; }
+function slerp(A,B,s){ const T=A[0].map((_,j)=>A.map(r=>r[j])), D=mul(B,T), c=Math.max(-1,Math.min(1,(D[0][0]+D[1][1]+D[2][2]-1)/2)), a=Math.acos(c);
+  if(a<1e-4) return B; let n=[D[2][1]-D[1][2],D[0][2]-D[2][0],D[1][0]-D[0][1]], l=Math.hypot(...n);
+  if(l<1e-3){ const k=[0,1,2].reduce((m,i)=>D[i][i]>D[m][m]?i:m,0); n=[0,1,2].map(j=>D[k][j]+(j===k?1:0)); l=Math.hypot(...n); }
+  return ortho(mul(rot(n.map(v=>v/l),a*s),A)); }
+const OBL=rx(.42), TOP=rx(Math.PI/2), SIDE=rx(0);
+const S={R:OBL,I:1};
+let W,H,U,CX,CY,K;
+function size(){ W=innerWidth;H=innerHeight; const d=Math.min(devicePixelRatio||1,2); cv.width=W*d;cv.height=H*d; g.setTransform(d,0,0,d,0,0);
+  U=Math.max(.6,Math.min(W/1280,H/720)); document.body.style.setProperty('--u',U+'px'); CX=W*.55;CY=H*.5;K=Math.min(W/6.6,H/4.95); kick(); }
+// ---- 觸控：只認第一根手指 ----
+let act=null, anim=null, raf=0;
+cv.addEventListener('pointerdown',e=>{ e.preventDefault(); if(act&&!e.isPrimary||e.button) return; anim=null; act={id:e.pointerId,x:e.clientX,y:e.clientY}; try{cv.setPointerCapture(e.pointerId);}catch(_){} });
+cv.addEventListener('pointermove',e=>{ if(!act||e.pointerId!==act.id) return; const s=1/(K*1.9); S.R=ortho(mul(mul(rx((e.clientY-act.y)*s),ry((e.clientX-act.x)*s)),S.R)); act.x=e.clientX;act.y=e.clientY; kick(); });
+for(const t of ['pointerup','pointercancel','lostpointercapture']) cv.addEventListener(t,e=>{ if(act&&e.pointerId===act.id){act=null;settle();} });
+for(const t of ['contextmenu','selectstart','dragstart','gesturestart']) document.addEventListener(t,e=>e.preventDefault());
+document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+function glide(R){ const A=S.R,t0=performance.now(); anim=()=>{ const t=Math.min(1,(performance.now()-t0)/500); S.R=t>=1?R:slerp(A,R,t*t*(3-2*t)); if(t>=1) anim=null; }; kick(); }
+function turn(from,to){ const n=[from[1]*to[2]-from[2]*to[1],from[2]*to[0]-from[0]*to[2],from[0]*to[1]-from[1]*to[0]], l=Math.hypot(...n); if(l<1e-6) return; glide(ortho(mul(rot(n.map(v=>v/l),Math.asin(Math.min(1,l))),S.R))); }
+function settle(){ // 接近正上方或正側面時，放手就對齊
+  const w=S.R.map(r=>r[1]); if(Math.abs(w[2])>.965) return turn(w,[0,0,Math.sign(w[2])]); if(Math.abs(w[2])>.16) return;
+  let a=Math.atan2(w[1],w[0]); const q=Math.round(a/(Math.PI/2))*Math.PI/2; if(Math.abs(a-q)<.16) a=q; turn(w,[Math.cos(a),Math.sin(a),0]); }
+$('ob').onclick=()=>glide(OBL); $('top').onclick=()=>glide(TOP); $('side').onclick=()=>glide(SIDE); $('rev').onclick=()=>{S.I=-S.I;kick();};
+// ---- 繪圖 ----
+function kick(){ if(!raf) raf=requestAnimationFrame(()=>{raf=0;if(anim)anim();draw();if(anim)kick();}); }
+const X=v=>CX+v[0]*K, Y=v=>CY-v[1]*K, ramp=(x,a,b)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+function head(x,y,dx,dy,len,wd){ const l=Math.hypot(dx,dy); if(l<1e-6) return; dx/=l;dy/=l; g.beginPath();g.moveTo(x+dx*len/2,y+dy*len/2);g.lineTo(x-dx*len/2-dy*wd,y-dy*len/2+dx*wd);g.lineTo(x-dx*len/2+dy*wd,y-dy*len/2-dx*wd);g.closePath();g.fill(); }
+function draw(){
+  g.clearRect(0,0,W,H); g.lineCap='round'; const R=S.R,I=S.I, ex=R.map(r=>r[0]), w=R.map(r=>r[1]), ez=R.map(r=>r[2]), t=Math.abs(w[2]), flat=Math.hypot(w[0],w[1]);
+  const at=(h,r,a)=>[0,1,2].map(i=>w[i]*h+r*(Math.cos(a)*ez[i]+Math.sin(a)*ex[i])); // a 增加的方向＝電流沿 w 時磁場的方向
+  const ringA=ramp(t,.03,.26), symA=1-ramp(t,.12,.36), ph=Math.atan2(ex[2],ez[2]);
+  const half=front=>{ if(ringA<=0) return; g.strokeStyle=g.fillStyle=BL; const a0=ph+(front?-.25:.25)*TAU, dim=front?1:.42+.58*ramp(t,.8,1); // 正上方看時前後沒有差別
+    for(const L of LAYER) for(const r of RAD){ g.globalAlpha=ringA*dim; g.lineWidth=2.6*U; g.beginPath(); for(let i=0;i<=40;i++){ const p=at(L*ROW,r,a0+i/80*TAU); i?g.lineTo(X(p),Y(p)):g.moveTo(X(p),Y(p)); } g.stroke();
+      for(let j=0;j<4;j++){ const a=(j+.5)*TAU/4+(RAD.indexOf(r)%2)*TAU/8, c=Math.cos(a-ph); if(c>0!==front) continue; const p=at(L*ROW,r,a), q=at(L*ROW,r,a+.02*I), dx=X(q)-X(p), dy=Y(q)-Y(p), f=Math.hypot(dx,dy)/(.02*r*K); head(X(p),Y(p),dx,dy,15*U*f,6.5*U); } }
+    g.globalAlpha=1; };
+  half(false);
+  // 導線
+  const A=w.map(v=>-v*LEN), B=w.map(v=>v*LEN), cur=w.map(v=>v*I); g.strokeStyle='#000';g.lineWidth=17*U;g.lineCap='butt';g.beginPath();g.moveTo(X(A),Y(A));g.lineTo(X(B),Y(B));g.stroke();
+  g.strokeStyle=g.fillStyle=OR;g.lineWidth=10*U;g.lineCap='round';g.beginPath();g.moveTo(X(A),Y(A));g.lineTo(X(B),Y(B));g.stroke();
+  half(true);
+  const tip=cur.map(v=>v*LEN*.97); g.fillStyle=OR; head(X(tip),Y(tip),cur[0],-cur[1],40*U*flat,17*U*Math.min(1,flat*3));
+  // 導線朝向我們的那一端：看到箭頭尖（點）或箭尾（叉）
+  const eA=ramp(t,.8,.97), n=w[2]>0?B:A; if(eA>0){ g.globalAlpha=eA; g.fillStyle='#000';g.strokeStyle=OR;g.lineWidth=4*U;g.beginPath();g.arc(X(n),Y(n),25*U,0,TAU);g.fill();g.stroke(); sym(X(n),Y(n),cur[2]>0,OR,1.55); g.globalAlpha=1; }
+  // 穿過黑板（含導線的平面）的點：大小都一樣，只用疏密表示強弱
+  if(symA>0){ const e=[w[1]/flat,-w[0]/flat,0]; // w × z
+    g.globalAlpha=symA; for(const h of ROWS) for(const r of RAD) for(const s of [1,-1]){ const p=[0,1,2].map(i=>w[i]*h*ROW+e[i]*r*s), bz=(w[0]*e[1]-w[1]*e[0])*s*I; sym(X(p),Y(p),bz>0,BL,1); } g.globalAlpha=1; }
+  g.font=`italic 700 ${36*U}px Georgia,serif`;g.textAlign='center';g.textBaseline='middle'; const sx=flat>.3?-w[1]/flat:-.7, sy=flat>.3?-w[0]/flat:-.7; if(!(flat>.3)) lab('I',X(n)+46*U*-.1,Y(n)-42*U,OR); else lab('I',X(tip)+sx*34*U,Y(tip)+sy*34*U,OR);
+}
+function lab(s,x,y,c){ g.strokeStyle='#000';g.lineWidth=7*U;g.lineJoin='round';g.strokeText(s,x,y);g.fillStyle=c;g.fillText(s,x,y); }
+function sym(x,y,out,c,k){ g.strokeStyle=g.fillStyle=c; if(out){g.beginPath();g.arc(x,y,5.2*U*k,0,TAU);g.fill();} else { const d=6.5*U*k; g.lineWidth=3*U*k;g.beginPath();g.moveTo(x-d,y-d);g.lineTo(x+d,y+d);g.moveTo(x-d,y+d);g.lineTo(x+d,y-d);g.stroke(); } }
+addEventListener('resize',size); size();
+</script></body></html>
