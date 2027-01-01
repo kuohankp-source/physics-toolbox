@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>兩導線磁場合成</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{font-family:"Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC","WenQuanYi Zen Hei",sans-serif;color:#fff;--u:1px}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+button{font:inherit;touch-action:manipulation;cursor:pointer;color:#fff;background:#1d2530;border:2px solid #56657a;border-radius:calc(12*var(--u));height:max(44px,calc(54*var(--u)));min-width:max(44px,calc(54*var(--u)));padding:0 calc(16*var(--u));font-size:calc(25*var(--u));white-space:nowrap}
+button.on{background:#ffe45c;border-color:#ffe45c;color:#111}
+#tools{position:absolute;left:calc(16*var(--u));bottom:calc(16*var(--u));display:flex;flex-direction:column;align-items:flex-start;gap:calc(10*var(--u));pointer-events:none}
+#tools button{pointer-events:auto}
+.row{display:flex;align-items:center;gap:calc(8*var(--u));font-size:calc(27*var(--u));color:#ffa53a}
+.row span{font-family:Georgia,"Times New Roman",serif;font-style:italic;font-weight:700;min-width:calc(38*var(--u));text-align:center}
+</style></head><body>
+<canvas id="cv"></canvas>
+<div id="tools">
+<div class="row">甲<button data-w="0" data-d="-1">−</button><span id="v0"></span><button data-w="0" data-d="1">＋</button><button data-w="0" data-d="0">反向</button></div>
+<div class="row">乙<button data-w="1" data-d="-1">−</button><span id="v1"></span><button data-w="1" data-d="1">＋</button><button data-w="1" data-d="0">反向</button></div>
+<button id="net">合成磁力線</button><button id="reset">還原</button></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), cv=$('cv'), g=cv.getContext('2d'), TAU=Math.PI*2, OR='#ffa53a', BL='#5cc8ff', YE='#ffe45c', GR='#9aa3ad';
+// 位置以 1280×720 為準、相對中心；y 向下。n 是電流大小（0–3），s 是方向（1 出、-1 入黑板）
+const INIT=()=>({w:[{x:-150,y:70,n:1,s:1},{x:170,y:70,n:1,s:1}],p:{x:40,y:-90},net:false});
+let S=INIT(); const DL=.42, NEAR=52, GAP=96, NAME=['甲','乙'];
+let W,H,U,CX,CY;
+function size(){ W=innerWidth;H=innerHeight; const d=Math.min(devicePixelRatio||1,2); cv.width=W*d;cv.height=H*d; g.setTransform(d,0,0,d,0,0);
+  U=Math.max(.5,Math.min(W/1280,H/720)); document.body.style.setProperty('--u',U+'px'); CX=W*.57;CY=H*.5; kick(); }
+const I=i=>S.w[i].n*S.w[i].s;
+// 磁場（B＝I/r，切線方向）與磁力線函數；同一條磁力線上 psi 相等，每隔 DL 畫一條，所以疏密就是強弱
+function field(x,y,i){ const w=S.w[i],dx=x-w.x,dy=y-w.y,q=I(i)/(dx*dx+dy*dy||1e-9); return [dy*q,-dx*q]; }
+const sum=(x,y)=>{const a=field(x,y,0),b=field(x,y,1);return [a[0]+b[0],a[1]+b[1]];};
+const psi=(x,y)=>{let s=0;for(let i=0;i<2;i++){const c=I(i);if(c)s+=c*.5*Math.log((x-S.w[i].x)**2+(y-S.w[i].y)**2+1e-9);}return s;};
+// ---- 觸控 ----
+let act=null, hot=null, guide=null;
+const pt=e=>({x:(e.clientX-CX)/U,y:(e.clientY-CY)/U}), D=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function away(o,c,d){ const r=D(o,c); if(r>=d) return; const k=r>1e-3?d/r:0; o.x=c.x+(k?(o.x-c.x)*k:d); o.y=c.y+(k?(o.y-c.y)*k:0); }
+function keep(o){ o.x=Math.max(-CX/U+30,Math.min((W-CX)/U-30,o.x)); o.y=Math.max(-CY/U+30,Math.min((H-CY)/U-30,o.y)); }
+cv.addEventListener('pointerdown',e=>{ e.preventDefault(); if(act||e.button) return; const m=pt(e), o=[S.p,...S.w].map(q=>[D(q,m),q]).sort((a,b)=>a[0]-b[0])[0]; if(o[0]>50) return;
+  act={id:e.pointerId,o:o[1],dx:o[1].x-m.x,dy:o[1].y-m.y,m,on:false}; hot=o[1]; try{cv.setPointerCapture(e.pointerId);}catch(_){} kick(); });
+cv.addEventListener('pointermove',e=>{ if(!act||e.pointerId!==act.id) return; const m=pt(e); if(!act.on){ if(D(m,act.m)<5) return; act.on=true; }
+  const o=act.o, [a,b]=S.w; o.x=m.x+act.dx;o.y=m.y+act.dy;keep(o);guide=null;
+  if(o===S.p){ // 靠近中垂線或兩導線連線時吸附
+    const L=D(a,b),ux=(b.x-a.x)/L,uy=(b.y-a.y)/L,mx=(a.x+b.x)/2,my=(a.y+b.y)/2; let s=(o.x-mx)*ux+(o.y-my)*uy, t=-(o.x-mx)*uy+(o.y-my)*ux; if(Math.abs(s)<9){s=0;guide='mid';} if(Math.abs(t)<9){t=0;guide=guide?'both':'axis';}
+    o.x=mx+s*ux-t*uy;o.y=my+s*uy+t*ux; away(o,a,NEAR);away(o,b,NEAR); }
+  else { const q=o===a?b:a; if(Math.abs(o.y-q.y)<9)o.y=q.y; if(Math.abs(o.x-q.x)<9)o.x=q.x; away(o,S.p,NEAR);away(o,q,GAP);away(o,S.p,NEAR); }
+  kick(); });
+for(const t of ['pointerup','pointercancel','lostpointercapture']) cv.addEventListener(t,e=>{ if(act&&e.pointerId===act.id){act=hot=guide=null;kick();} });
+for(const t of ['contextmenu','selectstart','dragstart','gesturestart']) document.addEventListener(t,e=>e.preventDefault());
+document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{ const w=S.w[b.dataset.w],d=+b.dataset.d; if(d) w.n=Math.max(0,Math.min(3,w.n+d)); else w.s=-w.s; kick(); });
+$('net').onclick=()=>{S.net=!S.net;kick();}; $('reset').onclick=()=>{S=INIT();kick();};
+// ---- 合成磁力線 ----
+function saddle(){ const a=I(0),b=I(1); if(!a||!b||a+b===0) return null; const k=a/(a+b),[p,q]=S.w; return {x:p.x+(q.x-p.x)*k,y:p.y+(q.y-p.y)*k}; } // 合成磁場為零的點
+function base(){ const z=saddle(); return z?psi(z.x,z.y)+DL/2:I(0)+I(1)===0?0:(I(0)||I(1))*Math.log(40); } // 讓磁場為零的點落在兩條線中間，不會畫出假的交叉
+function lines(){ const b0=base(), c=5, x0=-CX/U,y0=-CY/U,nx=Math.ceil(W/U/c)+1,ny=Math.ceil(H/U/c)+1, v=new Float64Array(nx*ny), d=D(S.w[0],S.w[1]);
+  const cut=S.w.map((w,i)=>I(i)*Math.log(30)+I(1-i)*Math.log(d)); for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)v[j*nx+i]=(psi(x0+i*c,y0+j*c)-b0)/DL;
+  g.beginPath(); for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){ const q=[v[j*nx+i],v[j*nx+i+1],v[(j+1)*nx+i+1],v[(j+1)*nx+i]], lo=Math.min(...q), hi=Math.max(...q), k0=Math.ceil(lo); if(k0>hi) continue;
+    const X=x0+i*c,Y=y0+j*c,C=[[X,Y],[X+c,Y],[X+c,Y+c],[X,Y+c]]; let wi=-1; for(let n=0;n<2;n++) if(I(n)&&Math.hypot(X-S.w[n].x,Y-S.w[n].y)<70) wi=n;
+    for(let k=k0;k<=hi;k++){ if(wi>=0&&(k*DL+b0-cut[wi])*I(wi)<0) continue; const e=[]; for(let n=0;n<4;n++){ const a=q[n],b=q[(n+1)%4]; if(a<k!==b<k){ const t=(k-a)/(b-a),A=C[n],B=C[(n+1)%4]; e.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t]); } } for(let n=0;n+1<e.length;n+=2){g.moveTo(...e[n]);g.lineTo(...e[n+1]);} } }
+  g.strokeStyle=BL;g.lineWidth=2.2;g.stroke();
+  // 箭頭：放在兩導線連線與中垂線上
+  g.fillStyle=BL; const [p,q]=S.w,ux=(q.x-p.x)/d,uy=(q.y-p.y)/d,mx=(p.x+q.x)/2,my=(p.y+q.y)/2,put=[];
+  for(const [dx,dy] of [[ux,uy],[-uy,ux]]) { let o=null; for(let s=-1100;s<=1100;s+=2){ const x=mx+dx*s,y=my+dy*s,z=(psi(x,y)-b0)/DL, k=o===null?0:Math.max(Math.floor(z),Math.floor(o)); if(o!==null&&Math.floor(z)!==Math.floor(o)&&D(p,{x,y})>44&&D(q,{x,y})>44){ const t=(k-o)/(z-o),h={x:x-dx*2*(1-t),y:y-dy*2*(1-t)}; if(put.every(r=>D(r,h)>22)){ const f=sum(h.x,h.y); put.push(h); head(h.x,h.y,f[0],f[1],16,7); } } o=z; } } }
+function through(){ // 通過 P 的那一條磁力線
+  let x=S.p.x,y=S.p.y; const f=sum(x,y),m=Math.hypot(...f); if(m<2e-4) return; const z=saddle(); if(z){ const e=psi(x,y)-psi(z.x,z.y),lim=.05*DL; if(Math.abs(e)<lim){ const t=((e<0?-lim:lim)-e)/m; x+=-f[1]/m*t; y+=f[0]/m*t; } }
+  const dir=(x,y)=>{const f=sum(x,y),m=Math.hypot(...f)||1;return [f[0]/m,f[1]/m];}, X0=x,Y0=y; g.beginPath();
+  for(const s of [1,-1]){ x=X0;y=Y0;g.moveTo(x,y); let closed=false; for(let i=0;i<5000;i++){ const h=3*s,a=dir(x,y),b=dir(x+a[0]*h/2,y+a[1]*h/2),c=dir(x+b[0]*h/2,y+b[1]*h/2),e=dir(x+c[0]*h,y+c[1]*h); x+=h*(a[0]+2*b[0]+2*c[0]+e[0])/6;y+=h*(a[1]+2*b[1]+2*c[1]+e[1])/6; if(i>8&&Math.hypot(x-X0,y-Y0)<2.2){g.lineTo(X0,Y0);closed=true;break;} g.lineTo(x,y); if(Math.abs(x)>2200||Math.abs(y)>1600) break; } if(closed) break; }
+  g.strokeStyle=YE;g.lineWidth=3;g.stroke(); }
+// ---- 繪圖 ----
+let raf=0; function kick(){ if(!raf) raf=requestAnimationFrame(()=>{raf=0;draw();}); }
+function head(x,y,dx,dy,len,wd){ const l=Math.hypot(dx,dy); if(l<1e-9) return; dx/=l;dy/=l; g.beginPath();g.moveTo(x+dx*len/2,y+dy*len/2);g.lineTo(x-dx*len/2-dy*wd,y-dy*len/2+dx*wd);g.lineTo(x-dx*len/2+dy*wd,y-dy*len/2-dx*wd);g.closePath();g.fill(); }
+function vec(p,v,c,wd){ const l=Math.hypot(...v); if(l<3) return; const h=Math.min(wd*4.2,l*.6),x=p.x+v[0],y=p.y+v[1],ux=v[0]/l,uy=v[1]/l; for(const [col,w] of [['#000',wd+5],[c,wd]]){ g.strokeStyle=col;g.lineWidth=w;g.lineCap='butt';g.beginPath();g.moveTo(p.x,p.y);g.lineTo(x-ux*h*.8,y-uy*h*.8);g.stroke(); } g.fillStyle=c;head(x-ux*h/2,y-uy*h/2,ux,uy,h,wd*1.9); }
+function seg(a,b,c,w,dash){ g.strokeStyle=c;g.lineWidth=w;g.setLineDash(dash||[]);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();g.setLineDash([]); }
+function lab(s,x,y,c,z,sub){ g.textAlign='center';g.textBaseline='middle';g.lineJoin='round'; for(const k of [0,1]){ const f=(t,a,b)=>{ if(k){g.fillStyle=c;g.fillText(t,a,b);} else {g.strokeStyle='#000';g.lineWidth=7;g.strokeText(t,a,b);} }; g.font=(sub!=null?'italic ':'')+`700 ${z}px ${sub!=null?'Georgia,serif':'"Microsoft JhengHei","Noto Sans TC","WenQuanYi Zen Hei",sans-serif'}`; f(s,x,y); if(sub){ g.font=`700 ${z*.62}px "Microsoft JhengHei","Noto Sans TC","WenQuanYi Zen Hei",sans-serif`; f(sub,x+z*.68,y+z*.3); } } }
+function draw(){
+  g.clearRect(0,0,W,H); g.save(); g.translate(CX,CY); g.scale(U,U); const p=S.p,[a,b]=S.w;
+  const v=[field(p.x,p.y,0),field(p.x,p.y,1)], s=[v[0][0]+v[1][0],v[0][1]+v[1][1]]; let k=21000; const mx=Math.max(...[...v,s].map(q=>Math.hypot(...q)))*k; if(mx>300) k*=300/mx; for(const q of [...v,s]){q[0]*=k;q[1]*=k;}
+  if(guide){ const L=D(a,b),ux=(b.x-a.x)/L,uy=(b.y-a.y)/L,cx=(a.x+b.x)/2,cy=(a.y+b.y)/2; if(guide!=='axis') seg([cx-uy*900,cy+ux*900],[cx+uy*900,cy-ux*900],'#56657a',1.5,[3,9]); if(guide!=='mid') seg([cx-ux*1200,cy-uy*1200],[cx+ux*1200,cy+uy*1200],'#56657a',1.5,[3,9]); }
+  if(S.net){ lines(); through(); }
+  else S.w.forEach((w,i)=>{ if(!w.n) return; const r=D(w,p),ux=(p.x-w.x)/r,uy=(p.y-w.y)/r; g.strokeStyle=BL;g.lineWidth=2.4;g.globalAlpha=.75;g.beginPath();g.arc(w.x,w.y,r,0,TAU);g.stroke();
+    g.fillStyle=BL; for(const t of [.3,.7]){ const A=Math.atan2(uy,ux)+t*TAU,x=w.x+Math.cos(A)*r,y=w.y+Math.sin(A)*r,f=field(x,y,i); head(x,y,f[0],f[1],18,7.5); } g.globalAlpha=1;
+    seg([w.x,w.y],[p.x,p.y],GR,2,[8,7]); const l=Math.hypot(...v[i]),tx=v[i][0]/l,ty=v[i][1]/l,q=14; g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.moveTo(p.x-ux*q,p.y-uy*q);g.lineTo(p.x-ux*q+tx*q,p.y-uy*q+ty*q);g.lineTo(p.x+tx*q,p.y+ty*q);g.stroke(); });
+  if(!S.net&&a.n&&b.n){ for(const q of v) seg([p.x+q[0],p.y+q[1]],[p.x+s[0],p.y+s[1]],GR,2,[3,6]); }
+  if(!S.net) v.forEach((q,i)=>vec(p,q,BL,5)); if(S.net||a.n&&b.n) vec(p,s,YE,7);
+  S.w.forEach((w,i)=>{ const c=w.n?OR:'#777'; if(hot===w){g.strokeStyle='#fff';g.lineWidth=3;g.beginPath();g.arc(w.x,w.y,34,0,TAU);g.stroke();} g.fillStyle='#000';g.strokeStyle=c;g.lineWidth=4.5;g.beginPath();g.arc(w.x,w.y,22,0,TAU);g.fill();g.stroke(); g.fillStyle=c;
+    if(w.n&&w.s>0){g.beginPath();g.arc(w.x,w.y,7,0,TAU);g.fill();} else if(w.n){ const d=14;seg([w.x-d,w.y-d],[w.x+d,w.y+d],c,4.5);seg([w.x-d,w.y+d],[w.x+d,w.y-d],c,4.5); } lab(NAME[i],w.x,w.y+46,c,28); });
+  if(hot===p){g.strokeStyle='#fff';g.lineWidth=3;g.beginPath();g.arc(p.x,p.y,24,0,TAU);g.stroke();} g.fillStyle='#000';g.beginPath();g.arc(p.x,p.y,11,0,TAU);g.fill(); g.fillStyle='#fff';g.beginPath();g.arc(p.x,p.y,8,0,TAU);g.fill();
+  const tip=(q,t,sub,c)=>{ const l=Math.hypot(...q); if(l>=3) lab(t,Math.max(-CX/U+24,Math.min((W-CX)/U-44,p.x+q[0]*(1+24/l)+(l>270?q[1]/l*26:0))),Math.max(-CY/U+24,Math.min((H-CY)/U-24,p.y+q[1]*(1+24/l)-(l>270?q[0]/l*26:0))),c,30,sub); };
+  if(!S.net) v.forEach((q,i)=>tip(q,'B',NAME[i],BL)); if(S.net||a.n&&b.n) tip(s,'B','',YE);
+  // P 的字放在離箭頭最遠的方向
+  const us=[...(S.net?[]:v),s,...S.w.map(w=>[w.x-p.x,w.y-p.y])].filter(q=>Math.hypot(...q)>3).map(q=>Math.atan2(q[1],q[0])); let best=0,bs=-1; for(let n=0;n<24;n++){ const A=n*TAU/24,m=Math.min(9,...us.map(x=>Math.abs(((A-x)%TAU+TAU*1.5)%TAU-Math.PI))); if(m>bs+1e-6){bs=m;best=A;} } lab('P',p.x+Math.cos(best)*32,p.y+Math.sin(best)*32,'#fff',28);
+  g.restore(); [0,1].forEach(i=>$('v'+i).textContent=S.w[i].n>1?S.w[i].n+' I':S.w[i].n?'I':'0'); $('net').classList.toggle('on',S.net);
+}
+addEventListener('resize',size); size();
+</script></body></html>

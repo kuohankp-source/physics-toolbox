@@ -1,2 +1,2 @@
 // 每次推出新版都要改這裡，教具箱才會出現「有新版本」
-self.APP_VERSION = '1.0.0';
+self.APP_VERSION = '1.1.0';
