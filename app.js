@@ -12,10 +12,18 @@ const text = u => texts[u] || (texts[u] = fetch(u).then(r => { if (!r.ok) throw 
 async function build(tool) {
   let [html, agent] = await Promise.all([text('tools/' + tool.file), text('agent.js')]);
   for (const [a, b] of tool.swap || []) { if (html.split(a).length !== 2) throw new Error(tool.name + ' 的設定對不上'); html = html.replace(a, () => b); }
-  const head = '<style>html,body{touch-action:none}' + (tool.hide ? tool.hide + '{display:none!important}' : '') + '</style><script>' + agent + '<\/script>';
+  const head = '<style>html,body{touch-action:none}' + (tool.hide ? tool.hide + '{display:none!important}' : '') + '</style><script>' + agent + ';(' + kitAgent + ')(' + JSON.stringify(tool.clear || '') + ')<\/script>';
   const m = html.match(/<head(\s[^>]*)?>/i), at = m.index + m[0].length;
   return html.slice(0, at) + head + html.slice(at);
 }
+// 教具箱自己加的小程式：停住或回清單時聲音也停；按下 clear 指定的按鈕時，通知教具箱一起清掉筆跡
+function kitAgent(clear) {
+  const AC = window.AudioContext, all = [];
+  if (AC) window.AudioContext = class extends AC { constructor(...a) { super(...a); all.push(this); } };
+  addEventListener('message', e => { if (e.source !== parent || !e.data) return; if (e.data.wb === 'pause') all.forEach(a => a.suspend()); else if (e.data.wb === 'resume') all.forEach(a => a.resume()); });
+  if (clear) addEventListener('click', e => { if (e.target.closest && e.target.closest(clear)) parent.postMessage({ kit: 'clear' }, '*'); }, true);
+}
+addEventListener('message', e => { if (e.data && e.data.kit === 'clear' && now && e.source === now.frame.contentWindow) clearInk(); });
 const tell = (f, wb) => f.contentWindow && f.contentWindow.postMessage({ wb }, '*');
 async function show(tool) {
   let s = open.get(tool.id);
@@ -67,7 +75,8 @@ COLORS.forEach(c => { const b = document.createElement('button'); b.className = 
 $('bOp').onclick = () => setMark(false); $('bMark').onclick = () => setMark(true);
 $('bErase').onclick = () => { erasing = !erasing; ui(); };
 $('bUndo').onclick = () => { if (now && now.undo.length) { now.marks = now.undo.pop(); draw(); } };
-$('bClear').onclick = () => { if (now && now.marks.length) { save(); now.marks = []; draw(); } };
+const clearInk = () => { if (now && now.marks.length) { save(); now.marks = []; draw(); } };
+$('bClear').onclick = clearInk;
 const save = () => { now.undo.push(now.marks.slice()); if (now.undo.length > 50) now.undo.shift(); };
 let W = 1, H = 1;
 function size() { const d = Math.min(devicePixelRatio || 1, 2); W = stage.clientWidth || 1; H = stage.clientHeight || 1; cv.width = W * d; cv.height = H * d; draw(); }
